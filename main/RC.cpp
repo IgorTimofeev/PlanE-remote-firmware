@@ -5,6 +5,7 @@
 #include <esp_timer.h>
 #include <nvs.h>
 #include <esp_adc/adc_continuous.h>
+#include <esp_private/esp_clk.h>
 
 #include "RC.hpp"
 #include "Config.hpp"
@@ -184,7 +185,6 @@ namespace pizda {
 		_application += &_openMenuButton;
 
 		setRoute(&Routes::MFD);
-		updateDebugOverlayVisibility();
 
 		// WHOOP WHOOP TERRAIN AHEAD
 		_audioPlayer.play(&Sounds::boot);
@@ -205,20 +205,42 @@ namespace pizda {
 			// Interpolating various data - mostly received from aircraft
 			interpolateData();
 
-			// Processing events
-			_application.tick();
-			_tickDeltaTimeUs = esp_timer_get_time() - timeUs;
+			if (_settings.personalization.debugOverlay) {
+				// Normally, application.tick() -> application.render() should be used here.
+				// But since we want to measure performance, we should invoke this shit step-by-step manually
 
-			// Updating UI layout
-			timeUs = esp_timer_get_time();
-			_application.updateLayout();
-			_layoutDeltaTimeUs = esp_timer_get_time() - timeUs;
+				// Forcible invalidating visual state
+				_application.invalidate();
 
-			// Rendering
-			timeUs = esp_timer_get_time();
-			_application.render();
-			_renderDeltaTimeUs = esp_timer_get_time() - timeUs;
+				// Tick
+				_application.tick();
+				_tickDeltaTimeUs = esp_timer_get_time() - timeUs;
 
+				// Layout
+				timeUs = esp_timer_get_time();
+				_application.updateLayout();
+				_layoutDeltaTimeUs = esp_timer_get_time() - timeUs;
+
+				// Rendering
+				timeUs = esp_timer_get_time();
+				_application.renderLayout();
+				_renderDeltaTimeUs = esp_timer_get_time() - timeUs;
+
+				// Rendering debug overlay
+				renderDebugOverlay();
+
+				// Flushing
+				timeUs = esp_timer_get_time();
+				_renderer.flush();
+				_flushDeltaTimeUs = esp_timer_get_time() - timeUs;
+			}
+			else {
+				// Default behavior
+				_application.tick();
+				_application.render();
+			}
+
+			// M-M-MAXIMUM PERFORMANCE 👊
 			vTaskDelay(1);
 		}
 	}
@@ -443,6 +465,10 @@ namespace pizda {
 		return _renderDeltaTimeUs;
 	}
 
+	uint32_t RC::getFlushDeltaTimeUs() const {
+		return _flushDeltaTimeUs;
+	}
+
 	Settings& RC::getSettings() {
 		return _settings;
 	}
@@ -461,24 +487,6 @@ namespace pizda {
 
 	ADCBattery RC::getBattery() const {
 		return _battery;
-	}
-
-	void RC::updateDebugOverlayVisibility() {
-		if (_settings.personalization.debugOverlay) {
-			if (_debugOverlay != nullptr)
-				return;
-
-			_debugOverlay = new DebugOverlay();
-			_application += _debugOverlay;
-		}
-		else {
-			if (_debugOverlay == nullptr)
-				return;
-
-			_application -= _debugOverlay;
-			delete _debugOverlay;
-			_debugOverlay = nullptr;
-		}
 	}
 
 	const Route* RC::getRoute() const {
@@ -515,5 +523,82 @@ namespace pizda {
 		while (true) {
 			vTaskDelay(pdMS_TO_TICKS(1'000));
 		}
+	}
+	
+	void RC::renderDebugOverlay() {
+		const auto timeUs = esp_timer_get_time();
+
+		if (timeUs >=_debugUpdateTimeUs) {
+			_debugUpdateTimeUs = timeUs + _debugUpdateIntervalUs;
+
+			const auto totalDeltaTimeUs =
+				_tickDeltaTimeUs
+				+ _layoutDeltaTimeUs
+				+ _renderDeltaTimeUs
+				+ _flushDeltaTimeUs;
+
+			_debugFPS = totalDeltaTimeUs > 0 ? 1'000'000 / totalDeltaTimeUs : 0;
+		}
+
+		int32_t x = 10;
+		int32_t y = 7;
+
+		std::array<char, 64> text;
+
+		// Big fucking FPS counter
+		std::snprintf(text.data(), text.size(), "%" PRIu16, _debugFPS);
+
+		_renderer.putText(
+			Point(x, y),
+			&Theme::fontSmall,
+			4,
+			&Theme::yellow,
+			text.data()
+		);
+
+		y += Theme::fontSmall.getLineHeight(4) + 5;
+
+		const auto nextLine = [&y] {
+			y += Theme::fontNormal.getLineHeight() + 2;
+		};
+
+		const auto renderLine = [x, &y, &nextLine, &text, this](const Color* color = &Theme::magenta1) {
+			_renderer.putText(Point(x, y), &Theme::fontNormal, color, text.data());
+			nextLine();
+		};
+
+		std::snprintf(text.data(), text.size(), "CPU: %" PRIu32 " MHz", static_cast<uint32_t>(esp_clk_cpu_freq()) / 1'000'000);
+		renderLine();
+
+		std::snprintf(text.data(), text.size(), "Heap: %" PRIu32 " kB", esp_get_free_heap_size() / 1024);
+		renderLine();
+
+		std::snprintf(
+			text.data(),
+			text.size(),
+			"Battery: %" PRIu8 "%%, %" PRIu32 " mV",
+			static_cast<uint8_t>(_battery.getChargeUint16() * 100 / 0xFFFF),
+			_battery.getVoltmeter()->getSourceVoltageMV()
+		);
+
+		renderLine();
+
+		std::snprintf(text.data(), text.size(), "Packets: RX %" PRIu16 ", TX %" PRIu16, _transceiver.getRXPacketRate(), _transceiver.getTXPacketRate());
+		renderLine();
+
+		nextLine();
+
+		// Timings
+		std::snprintf(text.data(), text.size(), "Tick: %" PRIu32 " ms", _tickDeltaTimeUs / 1000);
+		renderLine();
+
+		std::snprintf(text.data(), text.size(), "Layout: %" PRIu32 " ms", _layoutDeltaTimeUs / 1000);
+		renderLine();
+
+		std::snprintf(text.data(), text.size(), "Render: %" PRIu32 " ms", _renderDeltaTimeUs / 1000);
+		renderLine();
+
+		std::snprintf(text.data(), text.size(), "Flush: %" PRIu32 " ms", _flushDeltaTimeUs / 1000);
+		renderLine();
 	}
 }

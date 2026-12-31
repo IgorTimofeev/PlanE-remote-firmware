@@ -57,8 +57,6 @@ namespace pizda {
 		_generalDebugOverlay.switch_.setOnIsActiveChanged([this, &rc, &settings] {
 			settings.personalization.debugOverlay = _generalDebugOverlay.switch_.isActive();
 			settings.personalization.writeLater();
-
-			rc.updateDebugOverlayVisibility();
 		});
 
 		rows += &_generalDebugOverlay;

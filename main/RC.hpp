@@ -28,7 +28,6 @@
 #include "UI/Theme.hpp"
 #include "UI/Navigation/Route.hpp"
 #include "UI/Navigation/Menu/OpenMenuButton.hpp"
-#include "UI/Elements/DebugOverlay.hpp"
 
 namespace pizda {
 	using namespace YOBA;
@@ -48,8 +47,6 @@ namespace pizda {
 			ADCBattery getBattery() const;
 			RemoteTransceiver& getTransceiver();
 			
-			void updateDebugOverlayVisibility();
-
 			const Route* getRoute() const;
 			void setRoute(const Route* route);
 			
@@ -63,6 +60,7 @@ namespace pizda {
 			uint32_t getTickDeltaTimeUs() const;
 			uint32_t getLayoutDeltaTimeUs() const;
 			uint32_t getRenderDeltaTimeUs() const;
+			uint32_t getFlushDeltaTimeUs() const;
 
 			constexpr adc_oneshot_unit_handle_t getAssignedADCOneshotUnit(const adc_unit_t ADCUnit) const {
 				switch (ADCUnit) {
@@ -116,13 +114,17 @@ namespace pizda {
 			Layout _pageLayout {};
 
 			OpenMenuButton _openMenuButton {};
-			DebugOverlay* _debugOverlay = nullptr;
 
 			const Route* _route = nullptr;
 
 			uint32_t _tickDeltaTimeUs = 0;
 			uint32_t _layoutDeltaTimeUs = 0;
 			uint32_t _renderDeltaTimeUs = 0;
+			uint32_t _flushDeltaTimeUs = 0;
+
+			constexpr static uint32_t _debugUpdateIntervalUs = 1'000'000;
+			int64_t _debugUpdateTimeUs = 0;
+			uint16_t _debugFPS = 0;
 
 			// -------------------------------- Other shit --------------------------------
 
@@ -140,5 +142,6 @@ namespace pizda {
 			void batteryTick();
 
 			[[noreturn]] static void startErrorLoop(const char* error);
+			void renderDebugOverlay();
 	};
 }
