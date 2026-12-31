@@ -62,18 +62,18 @@ namespace pizda {
 
 					// Default values, can be changed and stored in NVS
 					constexpr static TransceiverCommunicationSettings communicationSettings {
-						915'000'000,
-						SX1262LoRaBandwidth::bw500_0,
-						7,
-						SX1262LoRaCodingRate::cr4_5,
-						0x34,
-						8,
+						.frequencyHz = 915'000'000,
+						.bandwidth = SX1262LoRaBandwidth::bw500_0,
+						.spreadingFactor = 7,
+						.codingRate = SX1262LoRaCodingRate::cr4_5,
+						.syncWord = 0x34,
+						.preambleLength = 8,
 
-						60,
-						22,
+						.currentLimitMA = 60,
+						.powerDBm = 22,
 
-						6000,
-						6000
+						.receivingTimeOffsetUs = 6000,
+						.transmittingTimeOffsetUs = 6000
 					};
 			};
 	

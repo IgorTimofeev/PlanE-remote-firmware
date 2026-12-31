@@ -9,7 +9,7 @@ namespace pizda {
 
 	class EngagedSound : public Sound {
 		public:
-			constexpr EngagedSound() : Sound(playables.data(), playables.size()) {
+			constexpr EngagedSound() : Sound(playables) {
 			
 			}
 			

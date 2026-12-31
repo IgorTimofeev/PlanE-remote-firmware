@@ -9,7 +9,7 @@ namespace pizda {
 
 	class TransceiverConnectSound : public Sound {
 		public:
-			constexpr TransceiverConnectSound() : Sound(playables.data(), playables.size()) {
+			constexpr TransceiverConnectSound() : Sound(playables) {
 			
 			}
 			
